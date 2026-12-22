@@ -1,0 +1,7 @@
+12-22 17:31:56.700 I/ZadPage ( 4563): zad-ready cards=9 (https://appassets.androidplatform.net/assets/www/app.js:228)
+12-22 17:31:58.917 I/ZadPage ( 4563): zad-ready cards=9 (https://appassets.androidplatform.net/assets/www/app.js:228)
+12-22 17:32:17.201 I/ZadPage ( 4563): zad-ready cards=9 (https://appassets.androidplatform.net/assets/www/app.js:228)
+12-22 17:32:17.831 I/ZadPage ( 4563): zad-online roots=7 first={"id":"1","title":"The Noble Qur'an and Qur'anic Sciences","hadeeths_count":"81","parent_id":null} (https://appassets.androidplatform.net/assets/www/app.js:712)
+12-22 17:32:18.296 I/ZadPage ( 4563): zad-online list=20 meta={"current_page":"1","last_page":38,"total_items":751,"per_page":"20"} (https://appassets.androidplatform.net/assets/www/app.js:715)
+12-22 17:32:18.542 I/ZadPage ( 4563): zad-online one keys=id,title,hadeeth,attribution,grade,explanation,hints,categories,translations,hadeeth_intro,hadeeth_ar,hadeeth_intro_ar,explanation_ar,hints_ar,words_meanings_ar,attribution_ar,grade_ar grade=An-Nawawi said: This is an authentic Hadīth hints=4 ms=1315 (https://appassets.androidplatform.net/assets/www/app.js:718)
+12-22 17:32:18.542 I/ZadPage ( 4563): zad-online done (https://appassets.androidplatform.net/assets/www/app.js:719)
