@@ -2,6 +2,7 @@ package io.github.hsunhue.zad
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
                 return true
             }
         }
-        web.addJavascriptInterface(Bridge(applicationContext), "ZadNative")
+        web.addJavascriptInterface(Bridge(this, web), "ZadNative")
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -86,7 +87,18 @@ class MainActivity : ComponentActivity() {
             }
         })
 
-        if (savedInstanceState == null) web.loadUrl(START) else web.restoreState(savedInstanceState)
+        if (savedInstanceState == null) web.loadUrl(start(intent)) else web.restoreState(savedInstanceState)
+    }
+
+    // "go" names a screen to open straight away (used by the checks on the emulator)
+    private fun start(i: Intent?): String {
+        val go = i?.getStringExtra("go")?.filter { it.isLetterOrDigit() || it == '-' }
+        return if (go.isNullOrEmpty()) START else "$START#$go"
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (!intent.getStringExtra("go").isNullOrEmpty()) { web.loadUrl("about:blank"); web.loadUrl(start(intent)) }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -112,12 +124,49 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** What the page can ask of the phone: only to show a hadith on the home-screen widget. */
-class Bridge(private val ctx: Context) {
+/** What the page can ask of the phone: to show a hadith on the widget, and to fetch from the one allowed source. */
+class Bridge(private val activity: ComponentActivity, private val web: WebView) {
+    companion object {
+        /** The only address the app ever contacts. */
+        const val ALLOWED = "https://hadeethenc.com/api/v1/"
+    }
+
     @JavascriptInterface
     fun setWidget(text: String, ref: String) {
+        val ctx = activity.applicationContext
         ctx.getSharedPreferences("zad", Context.MODE_PRIVATE).edit()
             .putString("w_text", text.take(600)).putString("w_ref", ref.take(80)).apply()
         DeckWidget.refresh(ctx)
+    }
+
+    /** GET [url] (HadeethEnc's API only) and hand the text back to the page as __zadNet(id, ok, body). */
+    @JavascriptInterface
+    fun fetch(id: String, url: String) {
+        val key = id.filter { it.isLetterOrDigit() }.take(24)
+        Thread {
+            var ok = false
+            var body = ""
+            try {
+                val u = java.net.URL(url)
+                if (!url.startsWith(ALLOWED) || u.protocol != "https" || u.host != "hadeethenc.com") throw SecurityException("not allowed")
+                val c = u.openConnection() as javax.net.ssl.HttpsURLConnection
+                c.connectTimeout = 15000
+                c.readTimeout = 20000
+                c.instanceFollowRedirects = false
+                c.setRequestProperty("Accept", "application/json")
+                try {
+                    if (c.responseCode == 200) {
+                        body = c.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                        ok = true
+                    } else body = "HTTP ${c.responseCode}"
+                } finally {
+                    c.disconnect()
+                }
+            } catch (e: Exception) {
+                body = e.javaClass.simpleName
+            }
+            val js = "window.__zadNet && __zadNet('$key', $ok, ${org.json.JSONObject.quote(body)})"
+            activity.runOnUiThread { web.evaluateJavascript(js, null) }
+        }.start()
     }
 }

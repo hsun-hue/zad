@@ -415,6 +415,8 @@ function tafsirSearch(main, q) {
 var hview = null, HPAGE = 12;
 function buildHadith() {
   var main = $("hadith"); main.textContent = ""; hview = null; setHead();
+  var online = el("div"); main.appendChild(online); onlineHome(online);
+  main.appendChild(el("h3", null, "Search the two Ṣaḥīḥs"));
   main.appendChild(searchBox("A word, or a hadith number", hadithSearch));
   ["bukhari", "muslim"].forEach(function (c) {
     var H = META.hadith[c];
@@ -473,6 +475,130 @@ function hadithSearch(q) {
   })();
 }
 
+// ---------------------------------------------------------------- Online: hadith with explanation (HadeethEnc.com)
+// The one thing fetched from outside the app. On the phone the request is made by the app itself, which allows
+// this address alone; the page cannot reach anything else.
+var API = "https://hadeethenc.com/api/v1/", netWait = {}, netSeq = 0, netCache = {};
+window.__zadNet = function (id, ok, body) {
+  var w = netWait[id]; if (!w) return; delete netWait[id];
+  if (!ok) return w.no(new Error(body));
+  try { w.yes(JSON.parse(body)); } catch (e) { w.no(e); }
+};
+function net(path) {
+  if (netCache[path]) return Promise.resolve(netCache[path]);
+  var p = NATIVE && NATIVE.fetch ? new Promise(function (yes, no) {
+    var id = "n" + (++netSeq); netWait[id] = { yes: yes, no: no };
+    setTimeout(function () { if (netWait[id]) { delete netWait[id]; no(new Error("timeout")); } }, 40000);
+    NATIVE.fetch(id, API + path);
+  }) : fetch(API + path).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); });
+  return p.then(function (d) { netCache[path] = d; return d; });
+}
+function encLang() { return settings.lang === "ur" ? "ur" : "en"; }
+function offlineNote(main, retry) {
+  var box = el("div", "set");
+  box.appendChild(el("b", null, "Could not reach HadeethEnc"));
+  box.appendChild(el("p", null, "This part needs the internet. The Qur'an, the tafsīr and the two Ṣaḥīḥs below work without it."));
+  var b = el("button", "pill", "Try again"); b.onclick = retry; box.appendChild(b);
+  main.appendChild(box);
+}
+function onlineHome(holder) {
+  holder.textContent = "";
+  holder.appendChild(el("h3", null, "With explanation · online"));
+  var status = el("p", "hint", "Loading the topics…"); holder.appendChild(status);
+  return net("categories/roots/?language=" + encLang()).then(function (roots) {
+    status.textContent = "Ṣaḥīḥ and ḥasan hadith with a scholar-written explanation, from HadeethEnc.com.";
+    roots.forEach(function (c) {
+      var r = el("button", "row"), mid = el("div", "mid");
+      mid.appendChild(el("b", null, c.title)); mid.appendChild(el("span", null, (c.hadeeths_count || "") + " hadith"));
+      r.appendChild(mid); r.onclick = function () { openTopic(c.id, c.title, null); }; holder.appendChild(r);
+    });
+    return roots;
+  }).catch(function () {
+    status.remove();
+    offlineNote(holder, function () { onlineHome(holder); });
+    return null;
+  });
+}
+function topicPage(title) {
+  var main = $("hadith"); main.textContent = ""; hview = { title: title, token: {} }; setHead();
+  var back = el("button", "pill", "‹ All books"); back.onclick = buildHadith; back.style.marginBottom = "12px"; main.appendChild(back);
+  main.scrollTop = 0;
+  return main;
+}
+// A topic: its sub-topics if it has any, then its hadith (titles), a page at a time.
+function openTopic(id, title) {
+  var main = topicPage(title), token = hview.token, status = el("p", "hint", "Loading…"); main.appendChild(status);
+  return net("categories/list/?language=" + encLang()).then(function (all) {
+    if (!hview || hview.token !== token) return;
+    var kids = all.filter(function (c) { return String(c.parent_id) === String(id); });
+    if (kids.length) {
+      main.appendChild(el("h3", null, "Topics"));
+      kids.forEach(function (c) {
+        var r = el("button", "row"), mid = el("div", "mid");
+        mid.appendChild(el("b", null, c.title)); mid.appendChild(el("span", null, (c.hadeeths_count || "") + " hadith"));
+        r.appendChild(mid); r.onclick = function () { openTopic(c.id, c.title); }; main.appendChild(r);
+      });
+    }
+    main.appendChild(el("h3", null, "Hadith"));
+    var list = el("div"), more = el("button", "pill more solid", "More"), page = 0, last = 1;
+    main.appendChild(list); main.appendChild(more);
+    function load() {
+      more.disabled = true;
+      return net("hadeeths/list/?language=" + encLang() + "&category_id=" + id + "&page=" + (page + 1) + "&per_page=20").then(function (r) {
+        if (!hview || hview.token !== token) return;
+        page++; last = +(r.meta && r.meta.last_page) || 1;
+        (r.data || []).forEach(function (h) {
+          var b = el("button", "hit"); b.appendChild(el("div", "snip" + (encLang() === "ur" ? " ur" : ""), h.title));
+          if (encLang() === "ur") { b.dir = "rtl"; b.lang = "ur"; }
+          b.onclick = function () { openOnline(h.id, id, title); }; list.appendChild(b);
+        });
+        status.textContent = (r.meta && r.meta.total_items ? r.meta.total_items + " hadith in this topic" : "");
+        more.disabled = false; more.hidden = page >= last;
+        return r;
+      });
+    }
+    more.onclick = load;
+    return load();
+  }).catch(function () {
+    if (!hview || hview.token !== token) return;
+    status.remove(); offlineNote(main, function () { openTopic(id, title); });
+  });
+}
+function openOnline(hid, topicId, topicTitle) {
+  var main = topicPage(topicTitle), token = hview.token, status = el("p", "hint", "Loading…");
+  main.firstChild.textContent = "‹ " + topicTitle; main.firstChild.onclick = function () { openTopic(topicId, topicTitle); };
+  hview.up = main.firstChild.onclick;
+  main.appendChild(status);
+  return net("hadeeths/one/?language=" + encLang() + "&id=" + hid).then(function (h) {
+    if (!hview || hview.token !== token) return;
+    status.remove();
+    var ur = encLang() === "ur", cls = ur ? "ur" : "en", lang = ur ? "ur" : null, card = el("div", "card t-hadith");
+    card.appendChild(el("div", "label", "Hadith"));
+    var g = [h.grade, h.attribution].filter(Boolean).join(" · ");
+    if (g) { var gb = el("div", "grade", g); if (ur) { gb.dir = "rtl"; gb.lang = "ur"; } card.appendChild(gb); }
+    card.appendChild(para(cls, h.hadeeth || h.title || "", lang));
+    if (h.hadeeth_ar) card.appendChild(fold("Arabic", function (x) {
+      x.appendChild(para("ar", h.hadeeth_ar, "ar"));
+      var ga = [h.grade_ar, h.attribution_ar].filter(Boolean).join(" · "); if (ga) x.appendChild(para("ar", ga, "ar"));
+    }));
+    if (h.explanation) {
+      var n = el("div", "note"); n.appendChild(el("div", "label", "Explanation"));
+      n.appendChild(para(cls, h.explanation, lang)); card.appendChild(n);
+    }
+    if (h.hints && h.hints.length) {
+      var b = el("div", "note"); b.appendChild(el("div", "label", "Benefits"));
+      h.hints.forEach(function (t, i) { b.appendChild(para(cls, (i + 1) + ". " + t, lang)); });
+      card.appendChild(b);
+    }
+    card.appendChild(el("p", "src", "From HadeethEnc.com (Encyclopedia of Translated Prophetic Hadiths), hadith no. " + hid + (h.reference ? " · " + h.reference : "")));
+    main.appendChild(card);
+    return h;
+  }).catch(function () {
+    if (!hview || hview.token !== token) return;
+    status.remove(); offlineNote(main, function () { openOnline(hid, topicId, topicTitle); });
+  });
+}
+
 // ---------------------------------------------------------------- Saved, Light, Settings
 function buildSaved() {
   var main = $("saved"); main.textContent = "";
@@ -509,7 +635,8 @@ function buildSettings() {
   c.appendChild(el("p", null, "Up to three decks a day. Then it ends until tomorrow."));
   c.appendChild(seg([[false, "9 cards"], [true, "13 cards"]], settings.long, function (v) { setSetting("long", v); })); main.appendChild(c);
   var d = el("div", "set about");
-  [["What is in Zād", "The whole Qur'an with Tafsīr al-Saʿdī, and " + (META.hadith.bukhari.count + META.hadith.muslim.count).toLocaleString() + " hadith from Ṣaḥīḥ al-Bukhārī and Ṣaḥīḥ Muslim only. Everything is inside the app: no ads, no video, nothing from outside."],
+  [["What is in Zād", "The whole Qur'an with Tafsīr al-Saʿdī, and " + (META.hadith.bukhari.count + META.hadith.muslim.count).toLocaleString() + " hadith from Ṣaḥīḥ al-Bukhārī and Ṣaḥīḥ Muslim only. All of that is inside the app and works offline. No ads, no video."],
+   ["The internet", "Used for one thing only: the hadith with explanations, fetched from HadeethEnc.com. The app cannot contact any other address."],
    ["Qur'an", "Text and font of the King Fahd Complex (Uthmanic script, Ḥafṣ). English: Rowwad Translation Center (QuranEnc). Urdu: Muḥammad Jūnāgaṛhī."],
    ["Tafsīr", "Taysīr al-Karīm al-Raḥmān by Shaykh ʿAbd al-Raḥmān al-Saʿdī, in its Urdu translation."],
    ["Hadith", "Arabic, English and Urdu from the open hadith-api collection. Numbers follow the common numbering for al-Bukhārī and ʿAbd al-Bāqī's for Muslim. Narrations too long for a card, and repeats that only give another chain, are left out."],
@@ -561,7 +688,7 @@ $("gear").onclick = function () {
 window.__zadBack = function () {
   if (tab === "settings") { $("gear").onclick(); return true; }
   if (tab === "read" && $("read").querySelector(".passage, .hit, .hint")) { buildRead(); return true; }
-  if (tab === "hadith" && hview) { buildHadith(); return true; }
+  if (tab === "hadith" && hview) { if (hview.up) hview.up(); else buildHadith(); return true; }
   if (tab !== "today") { show("today"); return true; }
   return false;
 };
@@ -576,6 +703,21 @@ Promise.all([getJSON("meta.json"), getJSON("curated.json")]).then(function (r) {
   META = r[0]; CUR = r[1];
   buildLight();
   return buildToday();
+}).then(function () {
+  if (location.hash !== "#e2e-online") return;
+  // the emulator's check of the online part: topics, one topic's list, one hadith
+  show("hadith");
+  var t0 = Date.now();
+  return net("categories/roots/?language=en").then(function (roots) {
+    console.log("zad-online roots=" + roots.length + " first=" + JSON.stringify(roots[0]));
+    return openTopic(roots[4].id, roots[4].title);
+  }).then(function (r) {
+    console.log("zad-online list=" + (r && r.data ? r.data.length : -1) + " meta=" + JSON.stringify(r && r.meta));
+    return openOnline(r.data[0].id, 5, "Topic");
+  }).then(function (h) {
+    console.log("zad-online one keys=" + Object.keys(h || {}).join(",") + " grade=" + (h && h.grade) + " hints=" + (h && h.hints && h.hints.length) + " ms=" + (Date.now() - t0));
+    console.log("zad-online done");
+  }).catch(function (e) { console.log("zad-online failed " + e); });
 }).catch(function (e) {
   $("today").textContent = "";
   $("today").appendChild(section(el("p", "empty", "Zād could not open its library. Close the app and open it again.")));

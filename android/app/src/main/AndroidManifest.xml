@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- No INTERNET permission: the whole library is inside the app, and nothing can be loaded from outside. -->
+    <!-- The internet is used for one thing only: hadith with their explanations from HadeethEnc.com.
+         The page itself cannot load anything from outside; requests go through Bridge.fetch, which allows that host alone. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="true"
