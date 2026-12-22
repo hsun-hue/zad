@@ -35,7 +35,11 @@ def by_verse(name):
     return {(v["chapter"], v["verse"]): clean(v["text"]) for v in load(f"q/{name}.json")["quran"]}
 
 
-ar, en, ur = by_verse("ara-quranuthmanihaf"), by_verse("eng-rowwadtranslati"), by_verse("urd-muhammadjunagar")
+# The Arabic is the King Fahd Complex's own Hafs text (v18), which is written for its Hafs font (v18): every character
+# of it is in the font, and each ayah ends with its number, drawn by the font as the mushaf's ayah mark.
+with open(os.path.join(SRC, "q/hafsData_v18.json"), encoding="utf-8-sig") as f:
+    ar = {(v["sora"], v["aya_no"]): v["aya_text"].strip() for v in json.load(f)}
+en, ur = by_verse("eng-rowwadtranslati"), by_verse("urd-muhammadjunagar")
 simple = by_verse("ara-quransimple")
 info = load("q/info.json")["chapters"]
 MARK = re.compile(r"(?m)^\[(\d+)(?:\s*[-،,]\s*(\d+))?\]")
