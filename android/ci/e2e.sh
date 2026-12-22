@@ -25,7 +25,8 @@ adb exec-out screencap -p > "$OUT/1-today.png"
 size=$(adb shell wm size | tr -d '\r' | sed 's/.*: //'); W=${size%x*}; H=${size#*x}
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 300; sleep 2
 adb exec-out screencap -p > "$OUT/2-second-card.png"
-tap() { adb shell input tap $(( W * $1 / 10 )) $(( H - H / 28 )); sleep 2; }
+# the tabs sit above the system gesture bar; tapping lower than this can land on the home handle
+tap() { adb shell input tap $(( W * $1 / 10 )) $(( H * 92 / 100 )); sleep 2; }
 tap 3; adb exec-out screencap -p > "$OUT/3-quran.png"
 adb shell input tap $((W/2)) $((H*45/100)); sleep 3
 adb exec-out screencap -p > "$OUT/4-surah.png"
