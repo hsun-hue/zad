@@ -30,33 +30,41 @@ def clean(t):
     return re.sub(r"[ \t]+", " ", (t or "").replace("\r", "")).strip()
 
 
-# ---------------------------------------------------------------- Qur'an
+# ---------------------------------------------------------------- Qur'an, with Tafsir al-Sa'di in Urdu
 def by_verse(name):
     return {(v["chapter"], v["verse"]): clean(v["text"]) for v in load(f"q/{name}.json")["quran"]}
 
 
 ar, en, ur = by_verse("ara-quranuthmanihaf"), by_verse("eng-rowwadtranslati"), by_verse("urd-muhammadjunagar")
+simple = by_verse("ara-quransimple")
 info = load("q/info.json")["chapters"]
 MARK = re.compile(r"(?m)^\[(\d+)(?:\s*[-،,]\s*(\d+))?\]")
+HARAKAT = re.compile(r"[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]")
 
-surahs, deck_ayat = [], []
+
+def plain(t):
+    """Arabic without its marks and with one spelling of alif, ya and ta marbuta: what a search is matched against."""
+    t = HARAKAT.sub("", t)
+    return re.sub("[\u0622\u0623\u0625\u0671]", "\u0627", t).replace("\u0649", "\u064A").replace("\u0629", "\u0647")
+
+
+def segment(text, a):
+    """The part of an Urdu passage that explains ayah a: from its "[a]" or "[m-n]" mark to the next mark."""
+    marks = [(m.start(), min(int(m.group(1)), int(m.group(2) or m.group(1))), max(int(m.group(1)), int(m.group(2) or m.group(1))))
+             for m in MARK.finditer(text)]
+    for i, (at, lo, hi) in enumerate(marks):
+        if lo <= a <= hi:
+            return text[at:marks[i + 1][0] if i + 1 < len(marks) else len(text)].strip()
+    return ""
+
+
+BISM = plain(simple[(1, 1)])
+surahs, deck_ayat, S_ar, S_en, S_ur = [], [], [], [], []
 for ch in info:
     s = ch["chapter"]
     n = len(ch["verses"])
-    saadi = {x["ayah"]: clean(x["text"]) for x in load(f"taf/ar-tafseer-al-saddi/{s}.json")}
-    mukh = {x["ayah"]: clean(x["text"]) for x in load(f"taf/en-tafsir-al-mukhtasar/{s}.json")}
     urdu = load(f"taf/ur-tafsir-as-saadi-urdu/{s}.json")
-
-    # al-Sa'di (Arabic): one entry per ayah in the source; a repeat of the previous ayah's text means "same passage".
-    sa, prev = [], None
-    for a in range(1, n + 1):
-        t = saadi.get(a, "")
-        if t and t == prev:
-            sa.append(len(sa) and (sa[-1] if isinstance(sa[-1], int) else a - 1) or 0)  # points at the ayah that holds it
-        else:
-            sa.append(t)
-            prev = t or prev
-    # al-Sa'di (Urdu): the source repeats one passage on each of its ayat; keep each passage once.
+    # The source repeats one passage on each of its ayat; keep each passage once, with the ayah it starts at.
     groups, where, last = [], [], None
     for x in sorted(urdu, key=lambda x: x["ayah"]):
         t = x["text"].replace("\r", "").strip()
@@ -64,17 +72,23 @@ for ch in info:
             groups.append([x["ayah"], t])
             last = t
         where.append(len(groups) - 1)
+    while len(where) < n:
+        where.append(len(groups) - 1)
     dump(f"quran/{s}.json", {
         "s": s, "ar": [ar[(s, a)] for a in range(1, n + 1)], "en": [en[(s, a)] for a in range(1, n + 1)],
-        "ur": [ur[(s, a)] for a in range(1, n + 1)], "mk": [mukh.get(a, "") for a in range(1, n + 1)],
-        "sa": sa, "su": groups, "sw": where,
+        "ur": [ur[(s, a)] for a in range(1, n + 1)], "su": groups, "sw": where[:n],
     })
     surahs.append({"s": s, "name": ch["name"], "en": ch["englishname"], "ar": ch["arabicname"],
                    "n": n, "rev": ch["revelation"]})
     for a in range(1, n + 1):
-        t = sa[a - 1]
-        if isinstance(t, str) and 150 <= len(t) <= 1300 and 70 <= len(ar[(s, a)]) <= 420 and mukh.get(a):
+        sp = plain(simple[(s, a)])
+        if a == 1 and s not in (1, 9) and sp.startswith(BISM):      # this edition writes the basmalah before ayah 1
+            sp = sp[len(BISM):].strip()
+        S_ar.append(sp); S_en.append(en[(s, a)]); S_ur.append(ur[(s, a)])
+        seg = segment(groups[where[a - 1]][1], a)
+        if 250 <= len(seg) <= 2600 and 70 <= len(ar[(s, a)]) <= 420:
             deck_ayat.append([s, a])
+dump("search.json", {"ar": S_ar, "en": S_en, "ur": S_ur})
 
 # ---------------------------------------------------------------- Hadith (the two Sahihs only)
 DHIKR = {"bukhari": {80}, "muslim": {48}}              # Invocations — Dhikr, Du'a, Tawbah and Istighfar
@@ -91,7 +105,7 @@ for coll, title in (("bukhari", "Ṣaḥīḥ al-Bukhārī"), ("muslim", "Ṣa�
     books = {int(k): clean(v) for k, v in E["metadata"]["sections"].items() if v.strip()}
     ai = {h["hadithnumber"]: h for h in A["hadiths"]}
     ui = {h["hadithnumber"]: h for h in U["hadiths"]}
-    items, dhikr, core = [], [], []
+    items, dhikr, core, ranges, order = [], [], [], [], {}
     for h in E["hadiths"]:
         t = clean(h["text"])
         a = clean(ai.get(h["hadithnumber"], {}).get("text", ""))
@@ -108,11 +122,16 @@ for coll, title in (("bukhari", "Ṣaḥīḥ al-Bukhārī"), ("muslim", "Ṣa�
             dhikr.append(len(items))
         if b in CORE[coll] and len(t) <= 620:
             core.append(len(items))
+        name = books.get(b, "") or "Other"
+        if name not in order:
+            order[name] = len(ranges)
+            ranges.append([name, []])
+        ranges[order[name]][1].append(len(items))
         items.append({"c": coll, "n": num, "b": books.get(b, ""), "en": t, "ar": a,
                       "ur": clean(ui.get(h["hadithnumber"], {}).get("text", ""))})
     for i in range(0, len(items), CHUNK):
         dump(f"hadith/{coll}-{i // CHUNK}.json", items[i:i + CHUNK])
-    hmeta[coll] = {"title": title, "count": len(items), "chunk": CHUNK, "dhikr": dhikr, "core": core}
+    hmeta[coll] = {"title": title, "count": len(items), "chunk": CHUNK, "dhikr": dhikr, "core": core, "books": ranges}
 
 dump("meta.json", {"surahs": surahs, "deckAyat": deck_ayat, "hadith": hmeta, "built": os.environ.get("ZAD_BUILT", "")})
 print("ayat for decks:", len(deck_ayat), "| hadith:", {k: (v["count"], len(v["dhikr"]), len(v["core"])) for k, v in hmeta.items()})

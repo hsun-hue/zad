@@ -1,6 +1,6 @@
-const C = "zad-v2";
+const C = "zad-v3";
 const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon.svg",
-  "fonts/amiri-arabic-400-normal.woff2", "fonts/amiri-quran-arabic-400-normal.woff2"];
+  "fonts/amiri-arabic-400-normal.woff2", "fonts/UthmanicHafs1Ver18.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== C).map(k => caches.delete(k)))));

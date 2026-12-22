@@ -1,5 +1,5 @@
 "use strict";
-/* Zād: a daily deck drawn on the phone from the bundled library (data/). Nothing is fetched from outside the app. */
+/* Zād: a daily deck, the Qur'an with Tafsīr al-Saʿdī (Urdu), and the two Ṣaḥīḥs, all from the library inside the app. */
 
 // ---------------------------------------------------------------- storage
 var store = {
@@ -25,9 +25,10 @@ function getJSON(path) {
 }
 var META = null, CUR = null;
 function surah(s) { return getJSON("quran/" + s + ".json"); }
+function hchunk(c, n) { return getJSON("hadith/" + c + "-" + n + ".json"); }
 function hadith(c, i) {
   var ch = META.hadith[c].chunk;
-  return getJSON("hadith/" + c + "-" + Math.floor(i / ch) + ".json").then(function (a) { return a[i % ch]; });
+  return hchunk(c, Math.floor(i / ch)).then(function (a) { return a[i % ch]; });
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -62,14 +63,47 @@ function toggleSaved(r) {
   if (n.length === saved.length) n.unshift(r);
   saved = n; store.set("zad.saved2", saved);
 }
-
-// ---------------------------------------------------------------- al-Sa'di helpers
-function saadiAr(d, a) {
-  var t = d.sa[a - 1];
-  return typeof t === "number" ? (t > 0 ? d.sa[t - 1] : "") : t;
+function surahName(s) { return META.surahs[s - 1].name; }
+function para(cls, text, lang) { var p = el("p", cls, text); if (lang) p.lang = lang; return p; }
+function fold(title, build) {
+  var d = el("details"), done = false;
+  d.appendChild(el("summary", null, title));
+  d.addEventListener("toggle", function () { if (d.open && !done) { done = true; build(d); } });
+  return d;
 }
-// The Urdu edition gives one passage for several ayat, with "[n]" or "[m-n]" before each part.
-function saadiUr(d, a) {
+function saveButton(ref) {
+  var b = el("button", "pill" + (isSaved(ref) ? " on" : ""), isSaved(ref) ? "Saved" : "Save");
+  b.onclick = function () {
+    toggleSaved(ref);
+    b.className = "pill" + (isSaved(ref) ? " on" : ""); b.textContent = isSaved(ref) ? "Saved" : "Save";
+  };
+  return b;
+}
+// Arabic as a search sees it: no marks, one spelling of alif, ya and ta marbuta
+function plainAr(t) {
+  return t.replace(/[\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640]/g, "")
+    .replace(/[\u0622\u0623\u0625\u0671]/g, "\u0627").replace(/\u0649/g, "\u064A").replace(/\u0629/g, "\u0647");
+}
+function isArabicScript(t) { return /[\u0600-\u06FF]/.test(t); }
+function snippet(node, text, q, lower) {
+  var hay = lower ? text.toLowerCase() : text, at = hay.indexOf(q), from = Math.max(0, at - 60), to = Math.min(text.length, at + q.length + 90);
+  if (at < 0) { node.textContent = text.slice(0, 150) + (text.length > 150 ? "…" : ""); return; }
+  node.appendChild(document.createTextNode((from > 0 ? "…" : "") + text.slice(from, at)));
+  node.appendChild(el("mark", null, text.slice(at, at + q.length)));
+  node.appendChild(document.createTextNode(text.slice(at + q.length, to) + (to < text.length ? "…" : "")));
+}
+function searchBox(placeholder, onSearch, value) {
+  var f = el("form", "search"), i = el("input"), b = el("button", "pill solid", "Search");
+  i.type = "search"; i.placeholder = placeholder; i.value = value || ""; i.setAttribute("enterkeyhint", "search");
+  b.type = "submit";
+  f.appendChild(i); f.appendChild(b);
+  f.onsubmit = function (e) { e.preventDefault(); i.blur(); var q = i.value.trim(); if (q) onSearch(q); };
+  return f;
+}
+
+// ---------------------------------------------------------------- Tafsīr al-Saʿdī (Urdu)
+// One passage covers several ayat, with "[n]" or "[m-n]" before the part on each.
+function saadiPart(d, a) {
   var g = d.su[d.sw[a - 1]];
   if (!g) return "";
   var text = g[1], re = /^\[(\d+)(?:\s*[-،,]\s*(\d+))?\]/gm, m, marks = [];
@@ -86,72 +120,39 @@ function saadiUr(d, a) {
 }
 
 // ---------------------------------------------------------------- cards
-function para(cls, text, lang) { var p = el("p", cls, text); if (lang) p.lang = lang; return p; }
-function fold(title, build) {
-  var d = el("details"), s = el("summary", null, title), done = false;
-  d.appendChild(s);
-  d.addEventListener("toggle", function () { if (d.open && !done) { done = true; build(d); } });
-  return d;
+function translation(d, a) {
+  return settings.lang === "ur" ? para("ur", d.ur[a - 1], "ur") : para("en", d.en[a - 1]);
 }
-function saveButton(ref) {
-  var b = el("button", "pill" + (isSaved(ref) ? " on" : ""), isSaved(ref) ? "Saved" : "Save");
-  b.onclick = function () {
-    toggleSaved(ref);
-    b.className = "pill" + (isSaved(ref) ? " on" : ""); b.textContent = isSaved(ref) ? "Saved" : "Save";
-  };
-  return b;
-}
-function surahName(s) { return META.surahs[s - 1].name; }
-
 function ayahCard(ref) {
   return surah(ref.s).then(function (d) {
-    var a = ref.a, ur = settings.lang === "ur", card = el("div", "card t-ayah");
+    var a = ref.a, card = el("div", "card t-ayah");
     card.appendChild(el("div", "label", "Āyah · " + surahName(ref.s) + " " + ref.s + ":" + a));
     card.appendChild(para("ar quran", d.ar[a - 1], "ar"));
-    if (ur) { card.appendChild(para("ur", d.ur[a - 1], "ur")); card.appendChild(el("p", "by", "Urdu: Muḥammad Jūnāgaṛhī")); }
-    else { card.appendChild(para("en", d.en[a - 1])); card.appendChild(el("p", "by", "Translation: Rowwad Translation Center (QuranEnc)")); }
-
-    var mine = CUR.saadiEn[ref.s + ":" + a], note = el("div", "note");
-    if (ur) {
-      note.appendChild(el("div", "label", "Tafsīr al-Saʿdī · Urdu"));
-      note.appendChild(para("ur", saadiUr(d, a), "ur"));
-    } else if (mine) {
-      note.appendChild(el("div", "label", "Tafsīr al-Saʿdī"));
-      note.appendChild(para("ar", mine.ar, "ar"));
-      note.appendChild(para("en", mine.en));
-      note.appendChild(el("p", "by", "English of the tafsīr: Claude, not reviewed by a scholar"));
-    } else {
-      note.appendChild(el("div", "label", "Explanation · Al-Mukhtaṣar"));
-      note.appendChild(para("en", d.mk[a - 1]));
-      note.appendChild(el("p", "by", "Al-Mukhtaṣar fī Tafsīr al-Qurʾān, Tafsir Center, English edition"));
-    }
+    card.appendChild(translation(d, a));
+    card.appendChild(el("p", "by", settings.lang === "ur" ? "Urdu: Muḥammad Jūnāgaṛhī" : "Translation: Rowwad Translation Center (QuranEnc)"));
+    var note = el("div", "note");
+    note.appendChild(el("div", "label", "Tafsīr al-Saʿdī"));
+    note.appendChild(para("ur", saadiPart(d, a), "ur"));
     card.appendChild(note);
-    card.appendChild(fold("Tafsīr al-Saʿdī · Arabic", function (x) { x.appendChild(para("ar", saadiAr(d, a), "ar")); }));
-    if (ur) card.appendChild(fold("Explanation · English (Al-Mukhtaṣar)", function (x) { x.appendChild(para("en", d.mk[a - 1])); }));
-    else card.appendChild(fold("Tafsīr al-Saʿdī · Urdu", function (x) { x.appendChild(para("ur", saadiUr(d, a), "ur")); }));
-
     var act = el("div", "actions"), ctx = el("button", "pill", "Read in context");
     ctx.onclick = function () { openSurah(ref.s, a); };
     act.appendChild(ctx); act.appendChild(saveButton(ref)); card.appendChild(act);
     return card;
   });
 }
-function hadithCard(ref) {
-  return hadith(ref.c, ref.i).then(function (h) {
-    var ur = settings.lang === "ur" && h.ur, card = el("div", "card t-hadith");
-    card.appendChild(el("div", "label", "Hadith"));
-    card.appendChild(el("div", "grade", "Ṣaḥīḥ · " + (h.c === "bukhari" ? "al-Bukhārī " : "Muslim ") + h.n));
-    if (h.b) card.appendChild(el("div", "book", h.b));
-    if (ur) card.appendChild(para("ur", h.ur, "ur")); else card.appendChild(para("en", h.en));
-    card.appendChild(el("p", "by", (ur ? "Urdu" : "English") + ": as carried in the open hadith-api collection"));
-    var ar = fold("Arabic, with its chain", function (x) { x.appendChild(para("ar", h.ar, "ar")); });
-    card.appendChild(ar);
-    if (settings.lang === "ur" && h.ur) card.appendChild(fold("English", function (x) { x.appendChild(para("en", h.en)); }));
-    else if (h.ur) card.appendChild(fold("Urdu", function (x) { x.appendChild(para("ur", h.ur, "ur")); }));
-    var act = el("div", "actions"); act.appendChild(saveButton(ref)); card.appendChild(act);
-    return card;
-  });
+function hadithNode(h, ref) {
+  var ur = settings.lang === "ur" && h.ur, card = el("div", "card t-hadith");
+  card.appendChild(el("div", "label", "Hadith"));
+  card.appendChild(el("div", "grade", "Ṣaḥīḥ · " + (h.c === "bukhari" ? "al-Bukhārī " : "Muslim ") + h.n));
+  if (h.b) card.appendChild(el("div", "book", h.b));
+  if (ur) card.appendChild(para("ur", h.ur, "ur")); else card.appendChild(para("en", h.en));
+  card.appendChild(fold("Arabic, with its chain", function (x) { x.appendChild(para("ar", h.ar, "ar")); }));
+  if (ur) card.appendChild(fold("English", function (x) { x.appendChild(para("en", h.en)); }));
+  else if (h.ur) card.appendChild(fold("Urdu", function (x) { x.appendChild(para("ur", h.ur, "ur")); }));
+  var act = el("div", "actions"); act.appendChild(saveButton(ref)); card.appendChild(act);
+  return card;
 }
+function hadithCard(ref) { return hadith(ref.c, ref.i).then(function (h) { return hadithNode(h, ref); }); }
 function curatedCard(ref) {
   var c = CUR.cards.concat(CUR.light).filter(function (x) { return x.id === ref.id; })[0];
   if (!c) return Promise.resolve(null);
@@ -177,8 +178,7 @@ function pickDeck(date, k) {
     if (!seen[key]) { seen[key] = 1; A.push({ k: "a", s: v[0], a: v[1] }); }
   }
   // the first hadith of every deck is from the books of dhikr and du'a
-  var dc = r() < 0.7 ? "bukhari" : "muslim", dl = META.hadith[dc].dhikr;
-  var di = dl[Math.floor(r() * dl.length)];
+  var dc = r() < 0.7 ? "bukhari" : "muslim", dl = META.hadith[dc].dhikr, di = dl[Math.floor(r() * dl.length)];
   seen[dc + di] = 1; H.push({ k: "h", c: dc, i: di });
   while (H.length < nH) {
     var c = r() < 0.55 ? "bukhari" : "muslim", cl = META.hadith[c].core, i = cl[Math.floor(r() * cl.length)], hk = c + i;
@@ -203,26 +203,24 @@ function section(node) { var s = el("section"); s.appendChild(node); return s; }
 function buildToday() {
   var main = $("today"), st = dayState(), refs = pickDeck(st.date, st.n);
   main.textContent = "";
-  main.appendChild(section(el("p", "empty", "…")));
   return Promise.all(refs.map(cardFor)).then(function (cards) {
     main.textContent = "";
     cards = cards.filter(Boolean);
     deckTotal = cards.length;
     cards.forEach(function (c) { main.appendChild(section(c)); });
-    var e = el("div", "card end");
+    var e = el("div", "card end"), act = el("div", "actions"), left = MAX_DECKS - 1 - st.n;
     e.appendChild(el("h2", null, "Khalāṣ"));
-    var left = MAX_DECKS - 1 - st.n;
     if (left > 0) {
       e.appendChild(el("p", null, "That is this deck. " + (left === 1 ? "One more is" : left + " more are") + " there today if you want it."));
-      var act = el("div", "actions"), b = el("button", "pill solid", "Another deck");
+      var b = el("button", "pill solid", "Another deck");
       b.onclick = function () { var s2 = dayState(); s2.n = Math.min(MAX_DECKS - 1, s2.n + 1); store.set("zad.day", s2); buildToday(); };
-      act.appendChild(b); e.appendChild(act);
+      act.appendChild(b);
     } else {
       e.appendChild(el("p", null, "That is today's reading. A new deck comes tomorrow, in shāʾ Allāh."));
-      var act2 = el("div", "actions"), rb = el("button", "pill", "Keep reading the Qur'an");
-      rb.onclick = function () { show("read"); };
-      act2.appendChild(rb); e.appendChild(act2);
     }
+    var rb = el("button", "pill", "Read the Qur'an with tafsīr");
+    rb.onclick = function () { show("read"); };
+    act.appendChild(rb); e.appendChild(act);
     main.appendChild(section(e));
     main.scrollTop = 0;
     progress();
@@ -238,7 +236,6 @@ function progress() {
   $("bar").style.width = (deckTotal ? Math.min(i, deckTotal) / deckTotal * 100 : 0) + "%";
 }
 $("today").addEventListener("scroll", progress, { passive: true });
-
 // the home-screen widget shows the deck's first hadith
 function widget(refs) {
   if (!NATIVE || !NATIVE.setWidget) return;
@@ -250,13 +247,14 @@ function widget(refs) {
   }).catch(function () {});
 }
 
-// ---------------------------------------------------------------- Read: the Qur'an with al-Sa'di, in order
-var reading = null, BATCH = 12;
+// ---------------------------------------------------------------- Qur'an: passage by passage, with al-Saʿdī under each
+var reading = null, GROUPS = 3;
 function buildRead() {
   var main = $("read"); main.textContent = ""; reading = null; setHead();
+  main.appendChild(searchBox("A word, a sūrah, or 2:255", quranSearch));
   if (pos) {
-    var r = el("button", "row resume");
-    var mid = el("div", "mid"); mid.appendChild(el("b", null, "Continue reading"));
+    var r = el("button", "row resume"), mid = el("div", "mid");
+    mid.appendChild(el("b", null, "Continue reading"));
     mid.appendChild(el("span", null, surahName(pos.s) + " " + pos.s + ":" + pos.a)); r.appendChild(mid);
     r.onclick = function () { openSurah(pos.s, pos.a); }; main.appendChild(r);
   }
@@ -270,41 +268,49 @@ function buildRead() {
   });
   main.scrollTop = 0;
 }
-function ayahRow(d, s, a) {
-  var ur = settings.lang === "ur", row = el("div", "ayah"); row.dataset.a = a;
-  row.appendChild(el("div", "num", s + ":" + a));
-  row.appendChild(para("ar quran", d.ar[a - 1], "ar"));
-  row.appendChild(ur ? para("ur", d.ur[a - 1], "ur") : para("en", d.en[a - 1]));
-  row.appendChild(fold(ur ? "Tafsīr al-Saʿdī · Urdu" : "Explanation · Al-Mukhtaṣar", function (x) {
-    x.appendChild(ur ? para("ur", saadiUr(d, a), "ur") : para("en", d.mk[a - 1]));
-  }));
-  row.appendChild(fold("Tafsīr al-Saʿdī · Arabic", function (x) { x.appendChild(para("ar", saadiAr(d, a), "ar")); }));
-  var act = el("div", "actions"); act.appendChild(saveButton({ k: "a", s: s, a: a })); row.appendChild(act);
-  return row;
+function passageNode(d, s, g) {
+  var n = d.ar.length, from = d.su[g][0], to = g + 1 < d.su.length ? d.su[g + 1][0] - 1 : n, box = el("div", "passage");
+  for (var a = from; a <= to; a++) {
+    var row = el("div", "ayah"); row.dataset.a = a;
+    row.appendChild(el("div", "num", s + ":" + a));
+    row.appendChild(para("ar quran", d.ar[a - 1], "ar"));
+    row.appendChild(translation(d, a));
+    var act = el("div", "actions"); act.appendChild(saveButton({ k: "a", s: s, a: a })); row.appendChild(act);
+    box.appendChild(row);
+  }
+  var t = el("div", "tafsir");
+  t.appendChild(el("div", "label", "Tafsīr al-Saʿdī · " + s + ":" + from + (to > from ? "–" + to : "")));
+  t.appendChild(para("ur", d.su[g][1], "ur"));
+  box.appendChild(t);
+  return box;
 }
 function openSurah(s, a) {
   show("read", true);
   var main = $("read"); main.textContent = "";
   return surah(s).then(function (d) {
-    var n = d.ar.length, from = Math.max(1, Math.min(a, n)), to = from - 1;
+    var n = d.ar.length, total = d.su.length;
+    a = Math.max(1, Math.min(a || 1, n));
+    var first = d.sw[a - 1], last = first - 1;
     reading = { s: s }; setHead();
     var back = el("button", "pill", "‹ All sūrahs"); back.onclick = buildRead; main.appendChild(back);
-    var earlier = el("button", "pill more", "Earlier āyāt"), list = el("div"), more = el("button", "pill more solid", "More");
+    var earlier = el("button", "pill more", "Earlier"), list = el("div"), more = el("button", "pill more solid", "More");
     main.appendChild(earlier); main.appendChild(list); main.appendChild(more);
     function sync() {
-      earlier.hidden = from <= 1;
-      more.textContent = to >= n ? (s < 114 ? "Next sūrah: " + surahName(s + 1) : "End of the Qur'an") : "More";
-      more.disabled = to >= n && s >= 114;
+      earlier.hidden = first <= 0;
+      more.textContent = last >= total - 1 ? (s < 114 ? "Next sūrah: " + surahName(s + 1) : "End of the Qur'an") : "More";
+      more.disabled = last >= total - 1 && s >= 114;
     }
-    function append() { var end = Math.min(n, to + BATCH); for (var i = to + 1; i <= end; i++) list.appendChild(ayahRow(d, s, i)); to = end; sync(); }
+    function append() { var end = Math.min(total - 1, last + GROUPS); for (var g = last + 1; g <= end; g++) list.appendChild(passageNode(d, s, g)); last = end; sync(); }
     earlier.onclick = function () {
-      var start = Math.max(1, from - BATCH), first = list.firstChild, h0 = main.scrollHeight;
-      for (var i = from - 1; i >= start; i--) list.insertBefore(ayahRow(d, s, i), list.firstChild);
-      from = start; sync(); main.scrollTop += main.scrollHeight - h0; void first;
+      var start = Math.max(0, first - GROUPS), h0 = main.scrollHeight;
+      for (var g = first - 1; g >= start; g--) list.insertBefore(passageNode(d, s, g), list.firstChild);
+      first = start; sync(); main.scrollTop += main.scrollHeight - h0;
     };
-    more.onclick = function () { if (to >= n) { if (s < 114) openSurah(s + 1, 1); } else append(); };
-    append(); main.scrollTop = 0;
-    pos = { s: s, a: from }; store.set("zad.pos", pos);
+    more.onclick = function () { if (last >= total - 1) { if (s < 114) openSurah(s + 1, 1); } else append(); };
+    append();
+    var target = list.querySelector('.ayah[data-a="' + a + '"]');
+    main.scrollTop = target && a > d.su[first][0] ? target.offsetTop - 70 : 0;
+    pos = { s: s, a: a }; store.set("zad.pos", pos);
   });
 }
 var posTimer = null;
@@ -315,22 +321,169 @@ $("read").addEventListener("scroll", function () {
     if (!reading) return;
     var main = $("read"), rows = main.querySelectorAll(".ayah"), top = main.scrollTop + 90;
     for (var i = 0; i < rows.length; i++) {
-      if (rows[i].offsetTop + rows[i].offsetHeight > top) { pos = { s: reading.s, a: +rows[i].dataset.a }; store.set("zad.pos", pos); break; }
+      var y = rows[i].offsetTop + rows[i].offsetHeight;
+      if (y > top) { pos = { s: reading.s, a: +rows[i].dataset.a }; store.set("zad.pos", pos); break; }
     }
   }, 400);
 }, { passive: true });
 
+// ---------------------------------------------------------------- Qur'an search
+var VERSE = null;
+function verseAt(i) {
+  if (!VERSE) { VERSE = []; META.surahs.forEach(function (s) { for (var a = 1; a <= s.n; a++) VERSE.push([s.s, a]); }); }
+  return VERSE[i];
+}
+function resultsPage(q) {
+  var main = $("read"); main.textContent = ""; reading = null; setHead();
+  var back = el("button", "pill", "‹ All sūrahs"); back.onclick = buildRead; main.appendChild(back);
+  var box = searchBox("Search the Qur'an", quranSearch, q); box.style.marginTop = "12px"; main.appendChild(box);
+  main.scrollTop = 0;
+  return main;
+}
+function quranSearch(q) {
+  var m = q.match(/^(\d{1,3})\s*[:\s.\-]\s*(\d{1,3})$/), only = q.match(/^\d{1,3}$/);
+  if (m && +m[1] >= 1 && +m[1] <= 114 && +m[2] >= 1 && +m[2] <= META.surahs[+m[1] - 1].n) return openSurah(+m[1], +m[2]);
+  if (only && +q >= 1 && +q <= 114) return openSurah(+q, 1);
+  var main = resultsPage(q), norm = function (t) { return t.toLowerCase().replace(/[^a-z]/g, ""); }, nq = norm(q);
+  if (nq.length >= 3) {
+    META.surahs.filter(function (s) { return norm(s.name).indexOf(nq) >= 0 || norm(s.en).indexOf(nq) >= 0; }).slice(0, 5).forEach(function (s) {
+      var r = el("button", "row"); r.appendChild(el("span", "n", String(s.s)));
+      var mid = el("div", "mid"); mid.appendChild(el("b", null, "Sūrah " + s.name)); mid.appendChild(el("span", null, s.en + " · " + s.n + " āyāt"));
+      r.appendChild(mid); r.onclick = function () { openSurah(s.s, 1); }; main.appendChild(r);
+    });
+  }
+  var status = el("p", "hint", "Searching…"); main.appendChild(status);
+  getJSON("search.json").then(function (S) {
+    var arabic = isArabicScript(q), found = [], field, needle;
+    // Arabic letters: the Qur'an's own text first, then the Urdu translation
+    if (arabic) {
+      needle = plainAr(q).replace(/\s+/g, " "); field = "ar";
+      S.ar.forEach(function (t, i) { if (t.replace(/\s+/g, " ").indexOf(needle) >= 0) found.push(i); });
+      if (!found.length) { needle = q; field = "ur"; S.ur.forEach(function (t, i) { if (t.indexOf(needle) >= 0) found.push(i); }); }
+    } else {
+      needle = q.toLowerCase(); field = "en";
+      S.en.forEach(function (t, i) { if (t.toLowerCase().indexOf(needle) >= 0) found.push(i); });
+    }
+    status.textContent = found.length ? found.length + (found.length === 1 ? " āyah" : " āyāt") + (found.length > 80 ? ", showing the first 80" : "")
+      : "No āyah has those words. Try one shorter word.";
+    found.slice(0, 80).forEach(function (i) {
+      var v = verseAt(i), b = el("button", "hit");
+      b.appendChild(el("div", "where", surahName(v[0]) + " " + v[0] + ":" + v[1]));
+      var sn = el("div", "snip" + (field === "en" ? "" : field === "ur" ? " ur" : " ar"));
+      if (field !== "en") { sn.dir = "rtl"; sn.lang = field; }
+      snippet(sn, field === "ar" ? S.ar[i].replace(/\s+/g, " ") : S[field][i], needle, field === "en");
+      b.appendChild(sn);
+      if (field === "ar") b.appendChild(el("div", "snip", S.en[i].slice(0, 140) + (S.en[i].length > 140 ? "…" : "")));
+      b.onclick = function () { openSurah(v[0], v[1]); };
+      main.appendChild(b);
+    });
+    if (arabic) {
+      var t = el("button", "pill more", "Search inside Tafsīr al-Saʿdī too");
+      t.onclick = function () { t.remove(); tafsirSearch(main, q); };
+      main.appendChild(t);
+    }
+  }).catch(function () { status.textContent = "The search could not open its index."; });
+}
+// The tafsīr is in Urdu, so this looks for Urdu or Arabic words in it, sūrah by sūrah.
+function tafsirSearch(main, q) {
+  var status = el("p", "hint", "Searching the tafsīr…"), count = 0, s = 1, needle = plainAr(q); main.appendChild(status);
+  (function next() {
+    if (s > 114 || count >= 60 || tab !== "read" || reading || !status.isConnected) {
+      status.textContent = count ? count + (count >= 60 ? " or more places in the tafsīr, showing 60" : " places in the tafsīr") : "Nothing in the tafsīr with those words.";
+      return;
+    }
+    var cur = s++;
+    surah(cur).then(function (d) {
+      d.su.forEach(function (g) {
+        if (count >= 60) return;
+        var hay = plainAr(g[1]);
+        if (hay.indexOf(needle) < 0) return;
+        count++;
+        var b = el("button", "hit");
+        b.appendChild(el("div", "where", "Tafsīr · " + surahName(cur) + " " + cur + ":" + g[0]));
+        var sn = el("div", "snip ur"); sn.dir = "rtl"; sn.lang = "ur"; snippet(sn, hay, needle, false); b.appendChild(sn);
+        b.onclick = function () { openSurah(cur, g[0]); };
+        main.insertBefore(b, status);
+      });
+      status.textContent = "Searching the tafsīr… sūrah " + cur + " of 114";
+      setTimeout(next, 0);
+    }).catch(function () { setTimeout(next, 0); });
+  })();
+}
+
+// ---------------------------------------------------------------- Hadith: the two Ṣaḥīḥs, by book, with search
+var hview = null, HPAGE = 12;
+function buildHadith() {
+  var main = $("hadith"); main.textContent = ""; hview = null; setHead();
+  main.appendChild(searchBox("A word, or a hadith number", hadithSearch));
+  ["bukhari", "muslim"].forEach(function (c) {
+    var H = META.hadith[c];
+    main.appendChild(el("h3", null, H.title + " · " + H.count.toLocaleString() + " hadith"));
+    H.books.forEach(function (b, bi) {
+      var r = el("button", "row"), mid = el("div", "mid");
+      mid.appendChild(el("b", null, b[0])); mid.appendChild(el("span", null, b[1].length + " hadith"));
+      r.appendChild(mid); r.onclick = function () { openBook(c, bi); }; main.appendChild(r);
+    });
+  });
+  main.scrollTop = 0;
+}
+function openBook(c, bi) {
+  var main = $("hadith"), b = META.hadith[c].books[bi], refs = b[1].map(function (i) { return { k: "h", c: c, i: i }; });
+  main.textContent = ""; hview = { title: b[0] }; setHead();
+  var back = el("button", "pill", "‹ All books"); back.onclick = buildHadith; back.style.marginBottom = "12px"; main.appendChild(back);
+  var list = el("div"), more = el("button", "pill more solid", "More"), shown = 0;
+  main.appendChild(list); main.appendChild(more);
+  function append() {
+    var part = refs.slice(shown, shown + HPAGE); shown += part.length;
+    more.hidden = shown >= refs.length;
+    return Promise.all(part.map(cardFor)).then(function (cards) { cards.filter(Boolean).forEach(function (x) { list.appendChild(x); }); });
+  }
+  more.onclick = append; main.scrollTop = 0;
+  return append();
+}
+function hadithSearch(q) {
+  var main = $("hadith"), token = {}; main.textContent = ""; hview = { title: "Search", token: token }; setHead();
+  var back = el("button", "pill", "‹ All books"); back.onclick = buildHadith; main.appendChild(back);
+  var box = searchBox("Search the hadith", hadithSearch, q); box.style.marginTop = "12px"; main.appendChild(box);
+  var status = el("p", "hint", "Searching…"), list = el("div"); main.appendChild(status); main.appendChild(list);
+  var arabic = isArabicScript(q), needle = arabic ? plainAr(q) : q.toLowerCase(), number = /^\d{1,4}$/.test(q), count = 0, jobs = [], at = 0;
+  ["bukhari", "muslim"].forEach(function (c) {
+    var n = Math.ceil(META.hadith[c].count / META.hadith[c].chunk);
+    for (var k = 0; k < n; k++) jobs.push([c, k]);
+  });
+  (function next() {
+    if (!hview || hview.token !== token) return;
+    if (at >= jobs.length || count >= 60) {
+      status.textContent = count ? count + (count >= 60 ? " or more hadith, showing 60" : " hadith") : "No hadith in the two Ṣaḥīḥs here has those words.";
+      return;
+    }
+    var job = jobs[at++];
+    hchunk(job[0], job[1]).then(function (items) {
+      if (!hview || hview.token !== token) return;
+      items.forEach(function (h, j) {
+        if (count >= 60) return;
+        var hit = number ? h.n === q : arabic ? (plainAr(h.ar).indexOf(needle) >= 0 || (h.ur && h.ur.indexOf(q) >= 0)) : h.en.toLowerCase().indexOf(needle) >= 0;
+        if (!hit) return;
+        count++;
+        list.appendChild(hadithNode(h, { k: "h", c: job[0], i: job[1] * META.hadith[job[0]].chunk + j }));
+      });
+      status.textContent = "Searching… " + Math.round(at / jobs.length * 100) + "%";
+      setTimeout(next, 0);
+    }).catch(function () { setTimeout(next, 0); });
+  })();
+}
+
 // ---------------------------------------------------------------- Saved, Light, Settings
 function buildSaved() {
   var main = $("saved"); main.textContent = "";
-  if (!saved.length) { main.appendChild(el("p", "empty", "Nothing saved yet. Tap Save on a card to keep it here.")); return; }
+  if (!saved.length) { main.appendChild(el("p", "empty", "Nothing saved yet. Tap Save on an āyah or a hadith to keep it here.")); return; }
   Promise.all(saved.map(cardFor)).then(function (cards) { cards.filter(Boolean).forEach(function (c) { main.appendChild(c); }); });
 }
 function buildLight() {
   var main = $("light"); main.textContent = "";
+  main.appendChild(el("p", "hint", "Light anecdotes from Ibn al-Jawzī's Akhbār al-Ḥamqā wa al-Mughaffalīn, quoted from the book."));
   Promise.all(CUR.light.map(function (c) { return curatedCard({ k: "c", id: c.id }); })).then(function (cards) {
     cards.forEach(function (c) { main.appendChild(c); });
-    main.appendChild(el("p", "empty", "A small shelf for now: light anecdotes from the books of the scholars. More are added with each update."));
   });
 }
 function seg(options, value, onPick) {
@@ -343,23 +496,23 @@ function seg(options, value, onPick) {
   return s;
 }
 function applySettings() { document.documentElement.style.setProperty("--ar", settings.size + "px"); }
-function setSetting(k, v) { settings[k] = v; store.set("zad.settings", settings); applySettings(); buildSettings(); dirty = true; }
 var dirty = false;
+function setSetting(k, v) { settings[k] = v; store.set("zad.settings", settings); applySettings(); buildSettings(); dirty = true; }
 function buildSettings() {
   var main = $("settings"), top = main.scrollTop; main.textContent = "";
-  var a = el("div", "set"); a.appendChild(el("b", null, "Reading language"));
-  a.appendChild(el("p", null, "English shows the Rowwad translation with Al-Mukhtaṣar. Urdu shows Jūnāgaṛhī with Tafsīr al-Saʿdī in Urdu."));
+  var a = el("div", "set"); a.appendChild(el("b", null, "Translation language"));
+  a.appendChild(el("p", null, "For the āyāt and the hadith. The tafsīr is always al-Saʿdī in Urdu."));
   a.appendChild(seg([["en", "English"], ["ur", "اردو"]], settings.lang, function (v) { setSetting("lang", v); })); main.appendChild(a);
-  var b = el("div", "set"); b.appendChild(el("b", null, "Arabic size"));
+  var b = el("div", "set"); b.appendChild(el("b", null, "Qur'an text size"));
   b.appendChild(seg([[22, "Small"], [26, "Medium"], [30, "Large"], [34, "Largest"]], settings.size, function (v) { setSetting("size", v); })); main.appendChild(b);
   var c = el("div", "set"); c.appendChild(el("b", null, "Deck length"));
   c.appendChild(el("p", null, "Up to three decks a day. Then it ends until tomorrow."));
   c.appendChild(seg([[false, "9 cards"], [true, "13 cards"]], settings.long, function (v) { setSetting("long", v); })); main.appendChild(c);
   var d = el("div", "set about");
-  [["What is in Zād", "Every āyah of the Qur'an with Tafsīr al-Saʿdī, and " + (META.hadith.bukhari.count + META.hadith.muslim.count).toLocaleString() + " hadith from Ṣaḥīḥ al-Bukhārī and Ṣaḥīḥ Muslim only. Everything is inside the app: no ads, no video, no feed from outside."],
-   ["Qur'an", "Uthmani text of the King Fahd Complex. English: Rowwad Translation Center (QuranEnc). Urdu: Muḥammad Jūnāgaṛhī."],
-   ["Tafsīr", "Taysīr al-Karīm al-Raḥmān by al-Saʿdī, Arabic and Urdu. English explanation: Al-Mukhtaṣar fī Tafsīr, Tafsir Center."],
-   ["Hadith", "Arabic, English and Urdu from the open hadith-api collection. Numbers follow the common numbering for al-Bukhārī and ʿAbd al-Bāqī's for Muslim."],
+  [["What is in Zād", "The whole Qur'an with Tafsīr al-Saʿdī, and " + (META.hadith.bukhari.count + META.hadith.muslim.count).toLocaleString() + " hadith from Ṣaḥīḥ al-Bukhārī and Ṣaḥīḥ Muslim only. Everything is inside the app: no ads, no video, nothing from outside."],
+   ["Qur'an", "Text and font of the King Fahd Complex (Uthmanic script, Ḥafṣ). English: Rowwad Translation Center (QuranEnc). Urdu: Muḥammad Jūnāgaṛhī."],
+   ["Tafsīr", "Taysīr al-Karīm al-Raḥmān by Shaykh ʿAbd al-Raḥmān al-Saʿdī, in its Urdu translation."],
+   ["Hadith", "Arabic, English and Urdu from the open hadith-api collection. Numbers follow the common numbering for al-Bukhārī and ʿAbd al-Bāqī's for Muslim. Narrations too long for a card, and repeats that only give another chain, are left out."],
    ["Where English is marked “Claude”", "It is a machine rendering of the Arabic quoted beside it, and no scholar has reviewed it."],
    ["Library built", META.built || "—"]
   ].forEach(function (x) { var p = el("p"); p.appendChild(el("b", null, x[0] + ". ")); p.appendChild(document.createTextNode(x[1])); d.appendChild(p); });
@@ -367,9 +520,9 @@ function buildSettings() {
 }
 
 // ---------------------------------------------------------------- tabs
-var tab = "today", before = "today";
+var TABS = ["today", "read", "hadith", "saved", "light", "settings"], tab = "today", before = "today";
 function setHead() {
-  var names = { today: "Zād", read: reading ? surahName(reading.s) : "Read", saved: "Saved", light: "Light", settings: "Settings" };
+  var names = { today: "Zād", read: reading ? surahName(reading.s) : "Qur'an", hadith: hview ? hview.title : "Hadith", saved: "Saved", light: "Light", settings: "Settings" };
   $("brand").textContent = names[tab];
   $("barwrap").style.visibility = tab === "today" ? "visible" : "hidden";
   $("gear").textContent = tab === "settings" ? "Done" : "Settings";
@@ -378,25 +531,37 @@ function setHead() {
 function show(t, keep) {
   if (t !== "settings") before = t;
   tab = t;
-  ["today", "read", "saved", "light", "settings"].forEach(function (x) { $(x).hidden = x !== t; });
+  TABS.forEach(function (x) { $(x).hidden = x !== t; });
   [].forEach.call(document.querySelectorAll("nav button"), function (b) { b.className = b.dataset.tab === t ? "on" : ""; });
-  if (t === "read" && !keep) { if ($("read").children.length === 0 || !reading) buildRead(); }
+  if (t === "read" && !keep && !$("read").children.length) buildRead();
+  if (t === "hadith" && !keep && !$("hadith").children.length) buildHadith();
   if (t === "saved") buildSaved();
   if (t === "settings") buildSettings();
   if (t === "today" && dirty) { dirty = false; buildToday(); }
   setHead();
 }
 [].forEach.call(document.querySelectorAll("nav button"), function (b) {
-  b.onclick = function () { if (b.dataset.tab === "read" && tab === "read" && reading) buildRead(); else show(b.dataset.tab); };
+  b.onclick = function () {
+    var t = b.dataset.tab;
+    if (t === tab && t === "read") buildRead();
+    else if (t === tab && t === "hadith") buildHadith();
+    else show(t);
+  };
 });
 $("gear").onclick = function () {
-  if (tab === "settings") { if (dirty && before !== "today") { buildLight(); if (reading) openSurah(pos.s, pos.a); } show(before, true); }
-  else show("settings");
+  if (tab !== "settings") return show("settings");
+  var back = before;
+  if (dirty) {                       // the language or size changed: what is open is drawn again
+    $("hadith").textContent = ""; hview = null;
+    if (reading && pos) { openSurah(pos.s, pos.a); } else { $("read").textContent = ""; reading = null; }
+  }
+  show(back);
 };
 // the phone's Back button: true means "handled here"
 window.__zadBack = function () {
   if (tab === "settings") { $("gear").onclick(); return true; }
-  if (tab === "read" && reading) { buildRead(); return true; }
+  if (tab === "read" && $("read").querySelector(".passage, .hit, .hint")) { buildRead(); return true; }
+  if (tab === "hadith" && hview) { buildHadith(); return true; }
   if (tab !== "today") { show("today"); return true; }
   return false;
 };

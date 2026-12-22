@@ -1,5 +1,5 @@
 @font-face{font-family:"Amiri";src:url("fonts/amiri-arabic-400-normal.woff2") format("woff2");font-display:swap}
-@font-face{font-family:"Amiri Quran";src:url("fonts/amiri-quran-arabic-400-normal.woff2") format("woff2");font-display:swap}
+@font-face{font-family:"Hafs";src:url("fonts/UthmanicHafs1Ver18.woff2") format("woff2");font-display:swap}
 :root{
   --bg:#0f1a17; --card:#16241f; --card2:#1b2c26; --line:#27382f; --ink:#ecebe3; --soft:#a9b5a8;
   --gold:#d9b25f; --green:#7fc5a0; --rose:#e39a86; --ar:26px;
@@ -30,7 +30,7 @@ main.page .card{margin-bottom:12px}
 .label{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--green);margin-bottom:12px}
 .t-hadith .label{color:var(--gold)} .t-salaf .label,.t-tadabbur .label,.t-light .label{color:var(--rose)}
 .ar{direction:rtl;text-align:right;font-family:"Amiri",serif;font-size:calc(var(--ar) - 3px);line-height:2;margin:0 0 12px;word-break:break-word}
-.quran{font-family:"Amiri Quran","Amiri",serif;font-size:var(--ar);line-height:2.25}
+.quran{font-family:"Hafs","Amiri",serif;font-size:calc(var(--ar) + 2px);line-height:2.1}
 .ur{direction:rtl;text-align:right;font-family:"Noto Nastaliq Urdu","Jameel Noori Nastaleeq",serif;font-size:18px;line-height:2.5;margin:0 0 10px;white-space:pre-line}
 .en{font-size:17px;line-height:1.62;margin:0 0 6px;white-space:pre-line}
 .by{font-size:12px;color:var(--soft);margin:0 0 12px}
@@ -79,3 +79,20 @@ h3{font-size:13px;letter-spacing:.8px;text-transform:uppercase;color:var(--soft)
 .about{font-size:13px;line-height:1.6;color:var(--soft)}
 .about b{color:var(--ink)}
 .more{display:block;margin:14px auto}
+
+.search{display:flex;gap:8px;margin-bottom:12px}
+.search input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;color:var(--ink);font:inherit;outline:none}
+.search input:focus{border-color:var(--gold)}
+.hit{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:8px}
+.hit .where{font-size:12px;color:var(--gold);margin-bottom:4px}
+.hit .snip{font-size:15px;line-height:1.5;color:#dcdccf}
+.hit .snip.ur{font-size:16px;line-height:2.3;margin:0}
+.hit .snip.ar{font-size:20px;line-height:1.9;margin:0}
+mark{background:none;color:var(--gold);font-weight:600}
+.passage{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px 14px;margin:0 auto 14px;max-width:660px}
+.passage .ayah:first-child{padding-top:0}
+.tafsir{border-top:2px solid var(--gold);margin-top:6px;padding-top:12px}
+.tafsir .label{color:var(--gold)}
+.tafsir .ur{font-size:17px}
+.hint{color:var(--soft);font-size:13px;line-height:1.5;margin:0 4px 12px}
+nav button{font-size:13px}

@@ -25,11 +25,14 @@ adb exec-out screencap -p > "$OUT/1-today.png"
 size=$(adb shell wm size | tr -d '\r' | sed 's/.*: //'); W=${size%x*}; H=${size#*x}
 adb shell input swipe $((W/2)) $((H*3/4)) $((W/2)) $((H/4)) 300; sleep 2
 adb exec-out screencap -p > "$OUT/2-second-card.png"
-tap() { adb shell input tap $(( W * $1 / 8 )) $(( H - H / 28 )); sleep 2; }
-tap 3; adb exec-out screencap -p > "$OUT/3-read.png"
-tap 7; adb exec-out screencap -p > "$OUT/4-light.png"
+tap() { adb shell input tap $(( W * $1 / 10 )) $(( H - H / 28 )); sleep 2; }
+tap 3; adb exec-out screencap -p > "$OUT/3-quran.png"
+adb shell input tap $((W/2)) $((H*45/100)); sleep 3
+adb exec-out screencap -p > "$OUT/4-surah.png"
+tap 5; adb exec-out screencap -p > "$OUT/5-hadith.png"
+tap 9; adb exec-out screencap -p > "$OUT/6-light.png"
 adb shell input keyevent KEYCODE_BACK; sleep 2
-adb exec-out screencap -p > "$OUT/5-back-to-today.png"
+adb exec-out screencap -p > "$OUT/7-back-to-today.png"
 grep -E "ZadPage|AndroidRuntime|FATAL" "$OUT/logcat.txt" > "$OUT/logcat_app.txt" || true
 if grep -q "FATAL EXCEPTION" "$OUT/logcat.txt"; then ok=1; fi
 if grep -E "ZadPage" "$OUT/logcat.txt" | grep -qi "error"; then ok=1; fi
