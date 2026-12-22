@@ -98,7 +98,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        if (!intent.getStringExtra("go").isNullOrEmpty()) { web.loadUrl("about:blank"); web.loadUrl(start(intent)) }
+        val go = intent.getStringExtra("go")?.filter { it.isLetterOrDigit() || it == '-' }
+        // the same page with another "#...": set it and load the page afresh
+        if (!go.isNullOrEmpty()) web.evaluateJavascript("location.hash = '$go'; location.reload();", null)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
