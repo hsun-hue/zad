@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zād</string>
+    <string name="widget_label">Zād · hadith of the day</string>
+    <string name="widget_desc">The first hadith of today\'s deck, with its source.</string>
+    <string name="widget_empty">Open Zād for today\'s deck.</string>
+</resources>

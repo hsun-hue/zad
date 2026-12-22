@@ -1,5 +1,5 @@
-const C = "zad-v1";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icon.svg",
+const C = "zad-v2";
+const SHELL = ["./", "index.html", "app.css", "app.js", "manifest.webmanifest", "icon.svg",
   "fonts/amiri-arabic-400-normal.woff2", "fonts/amiri-quran-arabic-400-normal.woff2"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(C).then(c => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener("activate", e => {

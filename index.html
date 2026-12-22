@@ -7,173 +7,27 @@
 <title>Zād</title>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
-<style>
-@font-face{font-family:"Amiri";src:url("fonts/amiri-arabic-400-normal.woff2") format("woff2");font-display:swap}
-@font-face{font-family:"Amiri Quran";src:url("fonts/amiri-quran-arabic-400-normal.woff2") format("woff2");font-display:swap}
-:root{
-  --bg:#0f1a17; --card:#16241f; --line:#27382f; --ink:#ecebe3; --soft:#a9b5a8;
-  --gold:#d9b25f; --green:#7fc5a0; --rose:#e39a86;
-}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);
-  font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
-header{position:fixed;inset:0 0 auto 0;z-index:5;padding:calc(env(safe-area-inset-top) + 10px) 16px 8px;
-  background:linear-gradient(var(--bg) 70%,transparent)}
-.top{display:flex;align-items:baseline;justify-content:space-between}
-.brand{font-size:20px;font-weight:700;letter-spacing:.3px;color:var(--gold)}
-.count{font-size:13px;color:var(--soft)}
-.bar{height:3px;background:var(--line);border-radius:3px;margin-top:8px;overflow:hidden}
-.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .25s}
-main{height:100%;overflow-y:auto;scroll-snap-type:y proximity;overscroll-behavior:contain}
-main[hidden]{display:none}
-section{min-height:100%;scroll-snap-align:start;
-  padding:calc(env(safe-area-inset-top) + 64px) 16px calc(env(safe-area-inset-bottom) + 78px);
-  display:flex;flex-direction:column;justify-content:center}
-.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 18px;
-  max-width:640px;width:100%;margin:0 auto}
-.label{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--green);margin-bottom:14px}
-.type-hadith .label{color:var(--gold)} .type-salaf .label,.type-tadabbur .label{color:var(--rose)}
-.ar{direction:rtl;text-align:right;font-family:"Amiri",serif;font-size:25px;line-height:2;margin:0 0 14px}
-.type-ayah>.ar{font-family:"Amiri Quran","Amiri",serif;font-size:27px;line-height:2.3}
-.en{font-size:17px;line-height:1.6;margin:0 0 6px}
-.by{font-size:12px;color:var(--soft);margin:0 0 14px}
-.note{border-top:1px solid var(--line);margin-top:6px;padding-top:14px}
-.note .label{color:var(--soft);margin-bottom:8px}
-.note .ar{font-size:21px;line-height:1.95;color:#dcdccf}
-.note .en{font-size:16px;color:#dcdccf}
-.grade{display:inline-block;font-size:12px;border:1px solid var(--gold);color:var(--gold);
-  border-radius:20px;padding:3px 10px;margin:0 0 12px}
-.src{font-size:13px;line-height:1.5;color:var(--soft);margin:10px 0 0}
-.src a{color:var(--green)}
-.actions{display:flex;justify-content:flex-end;margin-top:12px}
-button.save{background:none;border:1px solid var(--line);color:var(--ink);border-radius:20px;
-  padding:8px 14px;font-size:14px}
-button.save.on{border-color:var(--gold);color:var(--gold)}
-.end{text-align:center}
-.end h2{color:var(--gold);margin:0 0 8px;font-size:24px}
-.end p{color:var(--soft);line-height:1.6;margin:0 0 6px}
-nav{position:fixed;inset:auto 0 0 0;z-index:5;display:flex;background:#0c1512;border-top:1px solid var(--line);
-  padding-bottom:env(safe-area-inset-bottom)}
-nav button{flex:1;background:none;border:0;color:var(--soft);padding:14px 0;font-size:14px}
-nav button.on{color:var(--gold);font-weight:600}
-.empty{color:var(--soft);text-align:center;line-height:1.6}
-</style>
+<link rel="stylesheet" href="app.css">
 </head>
 <body>
 <header>
-  <div class="top"><div class="brand">Zād</div><div class="count" id="count"></div></div>
-  <div class="bar"><i id="bar"></i></div>
+  <div class="top">
+    <div class="brand" id="brand">Zād</div>
+    <div class="right"><span class="count" id="count"></span><button class="icon" id="gear" aria-label="Settings">Settings</button></div>
+  </div>
+  <div class="bar" id="barwrap"><i id="bar"></i></div>
 </header>
-<main id="deck"></main>
-<main id="saved" hidden></main>
-<main id="light" hidden></main>
-<nav>
-  <button data-tab="deck" class="on">Today</button>
+<main id="today" class="deck"></main>
+<main id="read" class="page" hidden></main>
+<main id="saved" class="page" hidden></main>
+<main id="light" class="page" hidden></main>
+<main id="settings" class="page" hidden></main>
+<nav id="nav">
+  <button data-tab="today" class="on">Today</button>
+  <button data-tab="read">Read</button>
   <button data-tab="saved">Saved</button>
   <button data-tab="light">Light</button>
 </nav>
-<script>
-"use strict";
-var store = {
-  get: function (k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
-  set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
-};
-var saved = store.get("zad.saved", {});
-function el(tag, cls, text) {
-  var n = document.createElement(tag);
-  if (cls) n.className = cls;
-  if (text != null) n.textContent = text;
-  return n;
-}
-function cardNode(c) {
-  var card = el("div", "card type-" + c.type);
-  card.appendChild(el("div", "label", c.label));
-  if (c.grade) card.appendChild(el("div", "grade", c.grade));
-  var ar = el("p", "ar", c.ar); ar.lang = "ar"; card.appendChild(ar);
-  card.appendChild(el("p", "en", c.en));
-  if (c.enBy) card.appendChild(el("p", "by", c.enBy));
-  if (c.noteAr) {
-    var note = el("div", "note");
-    note.appendChild(el("div", "label", c.noteLabel));
-    var nar = el("p", "ar", c.noteAr); nar.lang = "ar"; note.appendChild(nar);
-    note.appendChild(el("p", "en", c.noteEn));
-    if (c.noteBy) note.appendChild(el("p", "by", c.noteBy));
-    card.appendChild(note);
-  }
-  var src = el("p", "src", c.src);
-  if (c.url) {
-    src.appendChild(document.createTextNode(" · "));
-    var a = el("a", null, "source"); a.href = c.url; a.rel = "noopener"; a.target = "_blank";
-    src.appendChild(a);
-  }
-  card.appendChild(src);
-  var actions = el("div", "actions");
-  var b = el("button", "save" + (saved[c.id] ? " on" : ""), saved[c.id] ? "Saved" : "Save");
-  b.onclick = function () {
-    if (saved[c.id]) delete saved[c.id]; else saved[c.id] = c;
-    store.set("zad.saved", saved);
-    b.className = "save" + (saved[c.id] ? " on" : "");
-    b.textContent = saved[c.id] ? "Saved" : "Save";
-  };
-  actions.appendChild(b); card.appendChild(actions);
-  return card;
-}
-function fill(main, cards, endTitle, endLines, emptyText) {
-  main.textContent = "";
-  if (!cards.length) {
-    var s0 = el("section"); s0.appendChild(el("p", "empty", emptyText)); main.appendChild(s0); return;
-  }
-  cards.forEach(function (c) { var s = el("section"); s.appendChild(cardNode(c)); main.appendChild(s); });
-  if (endTitle) {
-    var s = el("section"), e = el("div", "card end");
-    e.appendChild(el("h2", null, endTitle));
-    endLines.forEach(function (t) { e.appendChild(el("p", null, t)); });
-    s.appendChild(e); main.appendChild(s);
-  }
-}
-var deckMain = document.getElementById("deck"), total = 0;
-function progress() {
-  var secs = deckMain.children, mid = deckMain.scrollTop + deckMain.clientHeight / 2, i = 0;
-  for (var k = 0; k < secs.length; k++) { if (secs[k].offsetTop <= mid) i = k; }
-  var seen = Math.min(i + 1, total);
-  document.getElementById("count").textContent = i >= total ? "Done" : seen + " of " + total;
-  document.getElementById("bar").style.width = (total ? Math.min(i, total) / total * 100 : 0) + "%";
-}
-deckMain.addEventListener("scroll", progress, { passive: true });
-var current = "deck", lightCards = [];
-function show(tab) {
-  current = tab;
-  ["deck", "saved", "light"].forEach(function (t) { document.getElementById(t).hidden = t !== tab; });
-  [].forEach.call(document.querySelectorAll("nav button"), function (b) {
-    b.className = b.getAttribute("data-tab") === tab ? "on" : "";
-  });
-  if (tab === "saved") {
-    var list = Object.keys(saved).map(function (k) { return saved[k]; });
-    fill(document.getElementById("saved"), list, null, [], "Nothing saved yet. Tap Save on a card to keep it here.");
-  }
-  var head = document.querySelector(".bar"), cnt = document.getElementById("count");
-  head.style.visibility = tab === "deck" ? "visible" : "hidden";
-  if (tab === "deck") progress(); else cnt.textContent = tab === "saved" ? "Saved" : "Light";
-}
-[].forEach.call(document.querySelectorAll("nav button"), function (b) {
-  b.onclick = function () { show(b.getAttribute("data-tab")); };
-});
-function load() {
-  return fetch("decks/index.json", { cache: "no-cache" }).then(function (r) { return r.json(); })
-    .then(function (ix) { return fetch("decks/" + ix.latest + ".json", { cache: "no-cache" }); })
-    .then(function (r) { return r.json(); });
-}
-load().then(function (d) {
-  total = d.cards.length;
-  fill(deckMain, d.cards, "Khalāṣ", ["That is today's deck.", "A new one comes with the next update."], "");
-  lightCards = d.light || [];
-  fill(document.getElementById("light"), lightCards, null, [], "Nothing here yet.");
-  progress();
-}).catch(function () {
-  var s = el("section"); s.appendChild(el("p", "empty", "Could not load the deck. Check the connection and open Zād again."));
-  deckMain.appendChild(s);
-});
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(function () {});
-</script>
+<script src="app.js"></script>
 </body>
 </html>
